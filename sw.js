@@ -1,0 +1,23 @@
+const VERSION='samruk-web-1';
+const ROOT=new URL('./',self.location.href);
+const PREFIX=VERSION+'-'+ROOT.pathname;
+const CACHE=PREFIX+'complete';
+const MARKER=new URL('__offline_ready__',ROOT).href;
+const FILES=["./", "index.html", "scene.js", "camera.js", "offline.js", "pose/package.json", "pose/pose.js", "pose/pose_landmark_full.tflite", "pose/pose_landmark_lite.tflite", "pose/pose_solution_packed_assets.data", "pose/pose_solution_packed_assets_loader.js", "pose/pose_solution_simd_wasm_bin.data", "pose/pose_solution_simd_wasm_bin.js", "pose/pose_solution_simd_wasm_bin.wasm", "pose/pose_solution_wasm_bin.js", "pose/pose_solution_wasm_bin.wasm", "pose/pose_web.binarypb"];
+self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
+self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('message',e=>{if(e.data?.type!=='SAVE_OFFLINE')return;
+ const port=e.ports[0]; if(!port)return;
+ e.waitUntil((async()=>{let cache=await caches.open(CACHE);
+ try{await cache.delete(MARKER);let done=0;
+ for(const file of FILES){const url=new URL(file,ROOT).href;
+ const response=await fetch(url,{cache:'reload'});if(!response.ok)throw Error(file+' (HTTP '+response.status+')');
+ await cache.put(url,response);port.postMessage({done:++done,total:FILES.length});}
+ await cache.put(MARKER,new Response('ready'));port.postMessage({ready:true,total:FILES.length});
+ }catch(err){port.postMessage({error:String(err.message||err)});}})());});
+self.addEventListener('fetch',e=>{const req=e.request,url=new URL(req.url);
+ if(url.origin!==ROOT.origin||!url.pathname.startsWith(ROOT.pathname)||!['GET','HEAD'].includes(req.method))return;
+ e.respondWith((async()=>{const cache=await caches.open(CACHE);
+ const cached=await cache.match(req.url);
+ if(cached)return req.method==='HEAD'?new Response(null,{status:cached.status,headers:cached.headers}):cached;
+ try{return await fetch(req);}catch(err){if(req.mode==='navigate'){const page=await cache.match(new URL('index.html',ROOT).href);if(page)return page;}throw err;}})());});
